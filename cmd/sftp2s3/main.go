@@ -22,7 +22,6 @@ import (
 	"github.com/matthewgall/sftp2s3/internal/metrics"
 	"github.com/matthewgall/sftp2s3/internal/ratelimit"
 	"github.com/matthewgall/sftp2s3/internal/server"
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 var (
@@ -139,7 +138,8 @@ func run(args []string, stdin io.Reader) int {
 	slog.SetDefault(logger)
 	slog.Info("loaded config", "path", configPath, "users", len(cfg.Users), "backends", len(cfg.Backends))
 
-	m := metrics.NewMetrics(prometheus.NewRegistry())
+	reg := metrics.NewRegistry()
+	m := metrics.NewMetrics(reg)
 
 	state, err := server.BuildState(cfg, m)
 	if err != nil {
@@ -174,7 +174,7 @@ func run(args []string, stdin io.Reader) int {
 			slog.Error("metrics listen failed", "error", err)
 			return 1
 		}
-		metrics.StartServer(ctx, metricsListener, monitor, cfg.Server.MetricsToken, cfg.Server.MetricsCertFile, cfg.Server.MetricsKeyFile)
+		metrics.StartServer(ctx, metricsListener, reg, monitor, cfg.Server.MetricsToken, cfg.Server.MetricsCertFile, cfg.Server.MetricsKeyFile)
 	}
 
 	trackerCtx, trackerCancel := context.WithCancel(ctx)

@@ -3,8 +3,10 @@ package metrics
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +81,36 @@ func TestMetricsBackendHealth(t *testing.T) {
 	}
 }
 
+func TestMetricsExposeCustomCollectors(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry()
+	m := NewMetrics(reg)
+	m.ConnectionOpened()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	StartServer(ctx, listener, reg, &fakeHealthChecker{healthy: true}, "", "", "")
+
+	baseURL := "http://" + listener.Addr().String()
+	var body string
+	for i := 0; i < 50; i++ {
+		resp, err := http.Get(baseURL + "/metrics")
+		if err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			body = string(b)
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(body, "sftp2s3_connections_total") {
+		t.Fatalf("expected sftp2s3_connections_total in /metrics, got:\n%s", body)
+	}
+}
+
 func TestStartMetricsServer(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -87,7 +119,7 @@ func TestStartMetricsServer(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	checker := &fakeHealthChecker{healthy: true}
-	StartServer(ctx, listener, checker, "", "", "")
+	StartServer(ctx, listener, NewRegistry(), checker, "", "", "")
 
 	// Wait for the server to be ready.
 	baseURL := "http://" + listener.Addr().String()
@@ -138,7 +170,7 @@ func TestMetricsServerAuth(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	StartServer(ctx, listener, &fakeHealthChecker{healthy: true}, "secrettoken", "", "")
+	StartServer(ctx, listener, NewRegistry(), &fakeHealthChecker{healthy: true}, "secrettoken", "", "")
 
 	baseURL := "http://" + listener.Addr().String()
 	var ready bool

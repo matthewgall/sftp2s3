@@ -12,6 +12,18 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+// NewRegistry returns a Prometheus registry pre-populated with the standard Go
+// runtime and process collectors. Pass the same registry to NewMetrics and
+// StartServer so that sftp2s3's own collectors appear on /metrics.
+func NewRegistry() *prometheus.Registry {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		prometheus.NewGoCollector(),
+		prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}),
+	)
+	return reg
+}
+
 // Metrics holds the Prometheus collectors exposed by sftp2s3.
 type Metrics struct {
 	activeConns    prometheus.Gauge
@@ -138,16 +150,20 @@ type HealthChecker interface {
 	AllHealthy() bool
 }
 
-// StartServer starts an HTTP server on listener that exposes /metrics.
-// It runs until ctx is done. If checker is non-nil, /healthz reflects backend
-// health.
+// StartServer starts an HTTP server on listener that exposes /metrics served
+// from reg. It runs until ctx is done. If checker is non-nil, /healthz reflects
+// backend health.
 //
 // If metricsToken is non-empty, requests to /metrics must include an
 // Authorization: Bearer <token> header. If certFile and keyFile are provided,
 // the server uses TLS.
-func StartServer(ctx context.Context, listener net.Listener, checker HealthChecker, metricsToken, certFile, keyFile string) {
+func StartServer(ctx context.Context, listener net.Listener, reg *prometheus.Registry, checker HealthChecker, metricsToken, certFile, keyFile string) {
+	var handler http.Handler = promhttp.Handler()
+	if reg != nil {
+		handler = promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
+	}
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", metricsAuthHandler(metricsToken, promhttp.Handler()))
+	mux.Handle("/metrics", metricsAuthHandler(metricsToken, handler))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if checker != nil && !checker.AllHealthy() {
 			w.WriteHeader(http.StatusServiceUnavailable)
