@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/matthewgall/sftp2s3/internal/config"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -74,6 +75,18 @@ func TestLoadAuthorizedKeysMissingFile(t *testing.T) {
 	_, err := LoadAuthorizedKeys([]string{"/nonexistent/path/authorized_keys"})
 	if err == nil {
 		t.Fatal("expected error for missing file")
+	}
+}
+
+func TestHasAnyPassword(t *testing.T) {
+	if HasAnyPassword([]config.UserConfig{{Username: "a"}}) {
+		t.Fatal("user with no credential should be false")
+	}
+	if !HasAnyPassword([]config.UserConfig{{Username: "a", Password: "x"}}) {
+		t.Fatal("plaintext password should count")
+	}
+	if !HasAnyPassword([]config.UserConfig{{Username: "a", PasswordHash: "$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345678"}}) {
+		t.Fatal("bcrypt password_hash should count")
 	}
 }
 

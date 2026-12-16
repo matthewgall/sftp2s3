@@ -15,6 +15,7 @@ import (
 	"github.com/matthewgall/sftp2s3/internal/config"
 	"github.com/matthewgall/sftp2s3/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -168,6 +169,33 @@ func TestNewSSHServerConfigPasswordAuth(t *testing.T) {
 	_, err = cfg.PasswordCallback(connMeta, []byte("wrong"))
 	if err == nil {
 		t.Fatal("invalid password should fail")
+	}
+}
+
+func TestNewSSHServerConfigPasswordHashOnly(t *testing.T) {
+	signer := generateTestSigner(t)
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := []config.UserConfig{
+		{Username: "alice", PasswordHash: string(hash)},
+	}
+
+	cfg, err := NewSSHServerConfig(users, signer, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PasswordCallback == nil {
+		t.Fatal("hash-only user must enable PasswordCallback")
+	}
+
+	connMeta := &fakeConnMetadata{user: "alice"}
+	if _, err := cfg.PasswordCallback(connMeta, []byte("secret")); err != nil {
+		t.Fatalf("valid password against hash failed: %v", err)
+	}
+	if _, err := cfg.PasswordCallback(connMeta, []byte("wrong")); err == nil {
+		t.Fatal("invalid password should fail against hash")
 	}
 }
 

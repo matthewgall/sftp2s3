@@ -69,10 +69,11 @@ func parseAuthorizedKeys(data []byte) ([]ssh.PublicKey, error) {
 	return keys, nil
 }
 
-// hasAnyPassword reports whether any user has a non-empty password configured.
+// hasAnyPassword reports whether any user has a password credential configured,
+// either a plaintext password or a bcrypt password_hash.
 func HasAnyPassword(users []config.UserConfig) bool {
 	for _, u := range users {
-		if u.Password != "" {
+		if u.Password != "" || u.PasswordHash != "" {
 			return true
 		}
 	}
