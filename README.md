@@ -84,6 +84,22 @@ server:
 
 When an RSA key is used, the legacy SHA-1 `ssh-rsa` algorithm is disabled; only `rsa-sha2-256` and `rsa-sha2-512` are available.
 
+### Advertising multiple host keys
+
+Some clients (older SFTP appliances, embedded SSH libraries) cannot negotiate Ed25519 host keys, while others only accept Ed25519. Rather than forcing a single key type, advertise several and let each client pick the best one it supports:
+
+```yaml
+server:
+  host_key: host_ed25519_key
+  host_key_type: ed25519
+  host_keys:
+    - host_ed25519_key
+    - host_ecdsa_key
+    - host_rsa_key
+```
+
+The primary `host_key` is generated if missing (using `host_key_type`: `ed25519`, `rsa`, or `ecdsa`). Each entry in `host_keys` must be an existing key file; duplicates are de-duplicated. Generate an ECDSA key with `ssh-keygen -t ecdsa -b 256 -m pem -N "" -f host_ecdsa_key`.
+
 ## Per-user backend restrictions
 
 ```yaml

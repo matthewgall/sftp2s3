@@ -374,3 +374,41 @@ func TestResolveEnv(t *testing.T) {
 		t.Fatalf("expected error for required unset variable")
 	}
 }
+
+func TestLoadHostKeyTypeECDSAValid(t *testing.T) {
+	content := `
+server:
+  host: 127.0.0.1
+  host_key_type: ecdsa
+  host_keys:
+    - host_ed25519_key
+users:
+  - username: backup
+    password: secret
+backends:
+  - name: primary
+    bucket: b
+    access_key_id: k
+    secret_access_key: s
+`
+	f, err := os.CreateTemp(t.TempDir(), "cfg-*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	cfg, err := Load(f.Name())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Server.HostKeyType != "ecdsa" {
+		t.Fatalf("host_key_type=%q", cfg.Server.HostKeyType)
+	}
+	if len(cfg.Server.HostKeys) != 1 || cfg.Server.HostKeys[0] != "host_ed25519_key" {
+		t.Fatalf("host_keys=%v", cfg.Server.HostKeys)
+	}
+}

@@ -151,7 +151,7 @@ func TestNewSSHServerConfigPasswordAuth(t *testing.T) {
 		{Username: "alice", Password: "secret"},
 	}
 
-	cfg, err := NewSSHServerConfig(users, signer, nil, nil)
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestNewSSHServerConfigPasswordHashOnly(t *testing.T) {
 		{Username: "alice", PasswordHash: string(hash)},
 	}
 
-	cfg, err := NewSSHServerConfig(users, signer, nil, nil)
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestNewSSHServerConfigPublicKeyAuth(t *testing.T) {
 		{Username: "alice", AuthorizedKeys: []string{line}},
 	}
 
-	cfg, err := NewSSHServerConfig(users, signer, nil, nil)
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestNewSSHServerConfigInvalidAuthorizedKeys(t *testing.T) {
 		{Username: "alice", AuthorizedKeys: []string{"not-a-key"}},
 	}
 
-	_, err := NewSSHServerConfig(users, signer, nil, nil)
+	_, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
 	if err == nil {
 		t.Fatal("expected error for invalid authorized key")
 	}
@@ -247,7 +247,7 @@ func TestNewSSHServerConfigNoAuthMethods(t *testing.T) {
 		{Username: "alice"},
 	}
 
-	cfg, err := NewSSHServerConfig(users, signer, nil, nil)
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestNewSSHServerConfigPasswordAuthTarpit(t *testing.T) {
 	}
 	metrics := metrics.NewMetrics(prometheus.NewRegistry())
 
-	cfg, err := NewSSHServerConfig(users, signer, tracker, metrics)
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, tracker, metrics)
 	if err != nil {
 		t.Fatal(err)
 	}

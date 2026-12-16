@@ -27,6 +27,7 @@ type Config struct {
 		Port                    int                `yaml:"port"`
 		HostKey                 string             `yaml:"host_key"`
 		HostKeyType             string             `yaml:"host_key_type"`
+		HostKeys                []string           `yaml:"host_keys"`
 		LogLevel                string             `yaml:"log_level"`
 		LogFormat               string             `yaml:"log_format"`
 		ShutdownTimeout         string             `yaml:"shutdown_timeout"`
@@ -122,8 +123,8 @@ func Load(path string) (*Config, error) {
 	if cfg.Server.HostKeyType == "" {
 		cfg.Server.HostKeyType = defaultHostKeyType
 	}
-	if cfg.Server.HostKeyType != "ed25519" && cfg.Server.HostKeyType != "rsa" {
-		return nil, fmt.Errorf("invalid host_key_type %q (must be ed25519 or rsa)", cfg.Server.HostKeyType)
+	if cfg.Server.HostKeyType != "ed25519" && cfg.Server.HostKeyType != "rsa" && cfg.Server.HostKeyType != "ecdsa" {
+		return nil, fmt.Errorf("invalid host_key_type %q (must be ed25519, rsa, or ecdsa)", cfg.Server.HostKeyType)
 	}
 	if cfg.Server.LogLevel == "" {
 		cfg.Server.LogLevel = "info"
@@ -254,5 +255,3 @@ func isValidBcryptHash(s string) bool {
 	}
 	return false
 }
-
-

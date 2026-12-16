@@ -2,7 +2,14 @@ server:
   host: 0.0.0.0
   port: 2222
   host_key: host_ed25519_key
-  host_key_type: ed25519  # or rsa
+  host_key_type: ed25519  # ed25519, rsa, or ecdsa (used to generate the primary key if host_key is missing)
+  # Extra host keys to advertise alongside the primary. SSH clients negotiate
+  # the best algorithm both sides support, so listing ed25519 + ecdsa + rsa
+  # serves modern and legacy (e.g. some SFTP appliances) clients at once.
+  # Existing files are loaded as-is; the primary key is generated if missing.
+  # host_keys:
+  #   - host_ed25519_key
+  #   - host_ecdsa_key
   log_level: info        # debug, info, warn, error
   log_format: text       # text or json
   shutdown_timeout: 30s  # how long to wait for SFTP sessions on shutdown

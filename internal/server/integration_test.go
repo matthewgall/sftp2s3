@@ -49,7 +49,7 @@ func TestSFTPIntegration(t *testing.T) {
 	}
 	metrics := metrics.NewMetrics(nil)
 
-	sshCfg, err := NewSSHServerConfig(cfg.Users, hostSigner, tracker, metrics)
+	sshCfg, err := NewSSHServerConfig(cfg.Users, []ssh.Signer{hostSigner}, tracker, metrics)
 	if err != nil {
 		t.Fatal(err)
 	}

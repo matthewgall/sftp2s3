@@ -106,3 +106,51 @@ func TestGenerateRSAHostKeyUnwritablePath(t *testing.T) {
 		t.Fatal("expected error when rsa host key path is unwritable")
 	}
 }
+
+func TestGenerateECDSAHostKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host_ecdsa_key")
+	signer, err := generateHostKey(path, "ecdsa")
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	if signer.PublicKey().Type() != ssh.KeyAlgoECDSA256 {
+		t.Fatalf("key type=%q, want ecdsa-sha2-nistp256", signer.PublicKey().Type())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("key file not written: %v", err)
+	}
+	// Reloading the persisted key must yield the same public key.
+	reloaded, err := loadHostKey(path)
+	if err != nil {
+		t.Fatalf("reload ecdsa key: %v", err)
+	}
+	if !bytes.Equal(reloaded.PublicKey().Marshal(), signer.PublicKey().Marshal()) {
+		t.Fatal("reloaded key differs from generated key")
+	}
+}
+
+func TestLoadHostKeysMultiple(t *testing.T) {
+	dir := t.TempDir()
+	ed := filepath.Join(dir, "host_ed25519_key")
+	ec := filepath.Join(dir, "host_ecdsa_key")
+	if _, err := generateHostKey(ed, "ed25519"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generateHostKey(ec, "ecdsa"); err != nil {
+		t.Fatal(err)
+	}
+	signers, err := loadHostKeys(ed, "ed25519", []string{ec, ed, ""})
+	if err != nil {
+		t.Fatalf("loadHostKeys: %v", err)
+	}
+	if len(signers) != 2 {
+		t.Fatalf("expected 2 de-duplicated signers, got %d", len(signers))
+	}
+	types := map[string]bool{}
+	for _, s := range signers {
+		types[s.PublicKey().Type()] = true
+	}
+	if !types[ssh.KeyAlgoED25519] || !types[ssh.KeyAlgoECDSA256] {
+		t.Fatalf("expected ed25519 + ecdsa, got %v", types)
+	}
+}

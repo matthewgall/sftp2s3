@@ -36,7 +36,7 @@ func SetInsecureLogPasswords(v bool) {
 // BuildState loads the host key, builds the VFS, validates backends, and
 // creates the SSH server config.
 func BuildState(cfg *config.Config, m *metrics.Metrics) (*State, error) {
-	signer, err := loadOrGenerateHostKey(cfg.Server.HostKey, cfg.Server.HostKeyType)
+	signers, err := loadHostKeys(cfg.Server.HostKey, cfg.Server.HostKeyType, cfg.Server.HostKeys)
 	if err != nil {
 		return nil, fmt.Errorf("host key: %w", err)
 	}
@@ -59,7 +59,7 @@ func BuildState(cfg *config.Config, m *metrics.Metrics) (*State, error) {
 		return nil, fmt.Errorf("auth failure tracker: %w", err)
 	}
 
-	sshCfg, err := NewSSHServerConfig(cfg.Users, signer, tracker, m)
+	sshCfg, err := NewSSHServerConfig(cfg.Users, signers, tracker, m)
 	if err != nil {
 		return nil, fmt.Errorf("ssh config: %w", err)
 	}
@@ -97,7 +97,7 @@ func (s *State) Tracker() *auth.FailureTracker {
 	return s.tracker
 }
 
-func NewSSHServerConfig(users []config.UserConfig, signer ssh.Signer, tracker *auth.FailureTracker, metrics *metrics.Metrics) (*ssh.ServerConfig, error) {
+func NewSSHServerConfig(users []config.UserConfig, signers []ssh.Signer, tracker *auth.FailureTracker, metrics *metrics.Metrics) (*ssh.ServerConfig, error) {
 	userKeys := make(map[string][]ssh.PublicKey)
 	for _, u := range users {
 		if len(u.AuthorizedKeys) == 0 {
@@ -203,7 +203,9 @@ func NewSSHServerConfig(users []config.UserConfig, signer ssh.Signer, tracker *a
 		}
 	}
 
-	cfg.AddHostKey(signer)
+	for _, signer := range signers {
+		cfg.AddHostKey(signer)
+	}
 	return cfg, nil
 }
 
