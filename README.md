@@ -366,6 +366,33 @@ On startup the binary also does a best-effort, non-destructive check and logs `a
 export SFTP2S3_DISABLE_UPDATE_CHECK=1
 ```
 
+### Reproducible builds
+
+sftp2s3 builds are deterministic for a given commit so anyone can rebuild a
+release and match its published `checksums.txt`:
+
+- Binaries are built with `-trimpath` and `-buildvcs=false`, and `CGO_ENABLED=0`.
+- The embedded `BuildDate` is derived from the commit date (or `SOURCE_DATE_EPOCH`),
+  not the wall clock.
+- Docker base images (`golang`, `alpine`) are pinned by digest.
+- GitHub Actions are pinned to commit SHAs, and the CI job runs `make repro` to
+  assert two clean builds are byte-identical.
+
+Verify locally:
+
+```bash
+make repro        # builds sftp2s3-static twice and compares the bytes
+```
+
+To reproduce a published binary, check out its tag and build with the same Go
+version, then compare against the release `checksums.txt`:
+
+```bash
+git checkout v1.1.0
+make build-static
+sha256sum sftp2s3-static   # should match the linux_amd64 line in checksums.txt
+```
+
 ## Running with Docker
 
 Build and run with a mounted config and persistent host key:

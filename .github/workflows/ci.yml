@@ -6,18 +6,21 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubicloud
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.26'
+          go-version: "1.26.0"
 
       - name: Download dependencies
         run: go mod download
@@ -33,3 +36,6 @@ jobs:
 
       - name: Check version flag
         run: ./sftp2s3 -version && ./sftp2s3-static -version
+
+      - name: Verify reproducible build
+        run: make repro

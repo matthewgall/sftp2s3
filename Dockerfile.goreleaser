@@ -1,7 +1,8 @@
 # Used by GoReleaser (Docker images). The static binary is built by goreleaser
 # and copied in; this image does not compile Go. Alpine is pinned for
 # reproducible builds (see audit note about alpine:latest).
-FROM alpine:3.20
+# Alpine pinned by digest for reproducible images.
+FROM alpine:3.20@sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e
 
 RUN apk add --no-cache ca-certificates && \
     adduser -D -h /var/lib/sftp2s3 sftp2s3
