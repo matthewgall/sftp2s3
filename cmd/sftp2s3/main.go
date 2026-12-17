@@ -114,6 +114,32 @@ func runningInContainer() bool {
 	return false
 }
 
+// runValidateConfig performs a full pre-flight check: load + env-substitute the
+// config, then build the server state (which loads/generates host keys,
+// resolves sshid.io keys, and probes every backend). It never binds a socket or
+// serves, so it is safe to run before a SIGHUP reload or in a deploy pipeline.
+func runValidateConfig(configPath string) int {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config invalid: %v\n", err)
+		return 1
+	}
+	if _, err := server.BuildState(cfg, metrics.NewMetrics(nil)); err != nil {
+		fmt.Fprintf(os.Stderr, "config invalid: %v\n", err)
+		return 1
+	}
+
+	fmt.Printf("config OK: %s\n", configPath)
+	fmt.Printf("  users:    %d\n", len(cfg.Users))
+	fmt.Printf("  backends: %d (all reachable)\n", len(cfg.Backends))
+	for _, u := range cfg.Users {
+		if u.Password != "" {
+			fmt.Printf("  WARNING: user %q uses a plaintext password; switch to password_hash\n", u.Username)
+		}
+	}
+	return 0
+}
+
 func requireRecklessEnv(name string) error {
 	if os.Getenv(name) == "" {
 		return fmt.Errorf("set %s to acknowledge you are intentionally leaking passwords", name)
@@ -162,6 +188,7 @@ func run(args []string, stdin io.Reader) int {
 	var verifyPassword string
 	var insecureLogPasswords bool
 	var selfUpdate bool
+	var validateConfig bool
 
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -171,6 +198,7 @@ func run(args []string, stdin io.Reader) int {
 	flags.StringVar(&hashPasswordOutput, "hash-password-output", "", "output file for -hash-password (default sftp2s3.hash, use - for stdout)")
 	flags.StringVar(&verifyPassword, "verify-password", "", "read a password from stdin and verify it against the provided bcrypt hash")
 	flags.BoolVar(&selfUpdate, "self-update", false, "check GitHub Releases and atomically update this binary, then exit")
+	flags.BoolVar(&validateConfig, "validate-config", false, "validate the config (host keys, backends, sshid) and exit without serving")
 	flags.BoolVar(&insecureLogPasswords, "insecure-log-passwords", false, "INSECURE: log received plaintext passwords to stdout for debugging")
 	if err := flags.Parse(args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "usage error: %v\n", err)
@@ -213,6 +241,10 @@ func run(args []string, stdin io.Reader) int {
 
 	if selfUpdate {
 		return runSelfUpdate()
+	}
+
+	if validateConfig {
+		return runValidateConfig(configPath)
 	}
 
 	cfg, err := config.Load(configPath)

@@ -353,3 +353,46 @@ func TestStartUpdateCheckDisabled(t *testing.T) {
 	t.Setenv("SFTP2S3_DISABLE_UPDATE_CHECK", "1")
 	startUpdateCheck(t.Context(), "v1.0.0")
 }
+
+func TestRunValidateConfig(t *testing.T) {
+	// Missing file -> exit 1.
+	if code := run([]string{"sftp2s3", "-validate-config", "-c", "/nonexistent.yaml"}, nil); code != 1 {
+		t.Fatalf("expected 1 for missing config, got %d", code)
+	}
+
+	// Valid config (mocked reachable backend) -> exit 0.
+	srv := s3OKServer(t)
+	defer srv.Close()
+	dir := t.TempDir()
+	hostKey := filepath.Join(dir, "host_key")
+	cfgPath := filepath.Join(dir, "config.yaml")
+	os.WriteFile(cfgPath, []byte(fmt.Sprintf(`server:
+  host_key: %s
+backends:
+  - name: primary
+    bucket: testbucket
+    region: us-east-1
+    endpoint_url: %s
+    use_path_style: true
+    access_key_id: ak
+    secret_access_key: sk
+users:
+  - username: alice
+    password_hash: "$2a$10$OHesdVg9R.GQVTaBzy.qS.hBkDE4P2li81yE.yk.F8Aj0XAvvbg5u"
+`, hostKey, srv.URL)), 0600)
+
+	if code := run([]string{"sftp2s3", "-validate-config", "-c", cfgPath}, nil); code != 0 {
+		t.Fatalf("expected 0 for valid config, got %d", code)
+	}
+}
+
+// s3OKServer returns an httptest server that answers a ListObjectsV2 probe with
+// an empty result, so backend validation succeeds.
+func s3OKServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>testbucket</Name><IsTruncated>false</IsTruncated></ListBucketResult>`))
+	}))
+}
