@@ -295,7 +295,7 @@ server:
     window: 5m
     block_duration: 15m
     tarpit_delay: 2s
-    state_file: /opt/sftp2s3/auth_state.json
+    state_file: /var/lib/sftp2s3/auth_state.json
     save_interval: 1m
 ```
 
@@ -385,13 +385,13 @@ The image does not include a default config or users; you must supply a `config.
 1. Create a dedicated user and install the binary + config:
 
 ```bash
-sudo useradd --system --no-create-home --home-dir /opt/sftp2s3 sftp2s3
-sudo mkdir -p /opt/sftp2s3
-sudo cp sftp2s3-static /opt/sftp2s3/sftp2s3
-sudo cp config.yaml /opt/sftp2s3/config.yaml
-sudo cp sftp2s3.env.example /opt/sftp2s3/sftp2s3.env
-sudo chown -R sftp2s3:sftp2s3 /opt/sftp2s3
-sudo chmod 600 /opt/sftp2s3/config.yaml /opt/sftp2s3/sftp2s3.env
+sudo useradd --system --no-create-home --home-dir /var/lib/sftp2s3 --shell /sbin/nologin sftp2s3
+sudo mkdir -p /etc/sftp2s3 /var/lib/sftp2s3 /var/cache/sftp2s3
+sudo cp sftp2s3-static /usr/local/bin/sftp2s3
+sudo cp config.yaml /etc/sftp2s3/config.yaml
+sudo cp sftp2s3.env.example /etc/sftp2s3/sftp2s3.env
+sudo chown sftp2s3:sftp2s3 /etc/sftp2s3 /var/lib/sftp2s3 /var/cache/sftp2s3
+sudo chmod 640 /etc/sftp2s3/config.yaml && sudo chmod 600 /etc/sftp2s3/sftp2s3.env
 ```
 
 2. Install and start the service:
@@ -403,7 +403,7 @@ sudo systemctl enable --now sftp2s3
 sudo systemctl status sftp2s3
 ```
 
-The included unit uses `CacheDirectory=sftp2s3` and `ReadWritePaths=/opt/sftp2s3 /var/cache/sftp2s3`, so the default `cache_dir: /var/cache/sftp2s3` is writable. If you change `cache_dir` in `config.yaml`, add that path to `ReadWritePaths=` in the unit file as well.
+The included unit uses `StateDirectory=sftp2s3` (`/var/lib/sftp2s3`) and `CacheDirectory=sftp2s3` (`/var/cache/sftp2s3`), and restricts writes to those two directories. Host keys and `auth_state.json` live under `/var/lib/sftp2s3`; if you change `cache_dir` in `config.yaml`, add that path to `ReadWritePaths=` in the unit file as well.
 
 Logs:
 

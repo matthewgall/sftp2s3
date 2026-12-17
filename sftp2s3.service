@@ -7,22 +7,25 @@ Wants=network-online.target
 Type=simple
 User=sftp2s3
 Group=sftp2s3
-WorkingDirectory=/opt/sftp2s3
-ExecStart=/opt/sftp2s3/sftp2s3 -c /opt/sftp2s3/config.yaml
+WorkingDirectory=/var/lib/sftp2s3
+ExecStart=/usr/local/bin/sftp2s3 -c /etc/sftp2s3/config.yaml
 Restart=on-failure
 RestartSec=5
 StartLimitInterval=60s
 StartLimitBurst=3
 
 # Load env vars for ${...} substitution in config.yaml
-EnvironmentFile=-/opt/sftp2s3/sftp2s3.env
+EnvironmentFile=-/etc/sftp2s3/sftp2s3.env
 
 # Hardening
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# /var/lib/sftp2s3 (StateDirectory: host keys, auth_state.json) and
+# /var/cache/sftp2s3 (CacheDirectory) are the only writable paths.
+StateDirectory=sftp2s3
 CacheDirectory=sftp2s3
-ReadWritePaths=/opt/sftp2s3 /var/cache/sftp2s3
+ReadWritePaths=/var/lib/sftp2s3 /var/cache/sftp2s3
 
 StandardOutput=journal
 StandardError=journal

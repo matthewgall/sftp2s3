@@ -27,7 +27,7 @@ server:
     window: 5m
     block_duration: 15m
     tarpit_delay: 2s
-    state_file: /opt/sftp2s3/auth_state.json
+    state_file: /var/lib/sftp2s3/auth_state.json
     save_interval: 1m
 
 users:
