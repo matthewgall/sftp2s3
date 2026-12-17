@@ -329,3 +329,24 @@ func TestLoadOrGenerateHostKey(t *testing.T) {
 		t.Fatal("expected signer on load")
 	}
 }
+
+func TestStateAccessors(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Users = []config.UserConfig{{Username: "a", Password: "x"}}
+	st := &State{cfg: cfg, metrics: metrics.NewMetrics(prometheus.NewRegistry())}
+	if st.Cfg() != cfg {
+		t.Fatal("Cfg mismatch")
+	}
+	if st.CurrentVFS() != nil {
+		t.Fatal("nil vfs should return nil")
+	}
+	if st.Tracker() != nil {
+		t.Fatal("nil tracker should return nil")
+	}
+	var nilState *State
+	if nilState.Cfg() != nil || nilState.CurrentVFS() != nil || nilState.Tracker() != nil {
+		t.Fatal("nil receiver accessors should return nil")
+	}
+	SetInsecureLogPasswords(true)
+	SetInsecureLogPasswords(false)
+}

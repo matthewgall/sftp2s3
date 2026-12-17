@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -22,6 +24,7 @@ import (
 	"github.com/matthewgall/sftp2s3/internal/metrics"
 	"github.com/matthewgall/sftp2s3/internal/ratelimit"
 	"github.com/matthewgall/sftp2s3/internal/server"
+	"github.com/matthewgall/sftp2s3/internal/update"
 )
 
 var (
@@ -33,6 +36,84 @@ var (
 // requireRecklessEnv returns an error if the named acknowledgement env var is
 // not set. It is used to make enabling --insecure-log-passwords a deliberate
 // two-step action.
+// runSelfUpdate implements the -self-update subcommand. It refuses to run inside
+// a container (where the image, not the binary, is the unit of upgrade), then
+// atomically replaces the current executable after verifying its checksum.
+func runSelfUpdate() int {
+	if runningInContainer() {
+		fmt.Fprintln(os.Stderr, "self-update is not supported inside a container; update the image instead")
+		return 1
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "self-update: cannot locate executable: %v\n", err)
+		return 1
+	}
+	// Resolve symlinks so we replace the real file, not a link. If resolution
+	// fails we fall back to the reported path.
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = resolved
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	fmt.Printf("checking for updates (current: %s)...\n", Version)
+	res, err := update.SelfUpdate(ctx, nil, Version, exe, false)
+	if errors.Is(err, update.ErrUpToDate) {
+		fmt.Printf("already on the latest version (%s)\n", Version)
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "self-update failed: %v\n", err)
+		return 1
+	}
+	fmt.Printf("updated %s -> %s (%s)\n", res.FromVersion, res.ToVersion, res.AssetName)
+	fmt.Printf("previous binary saved as %s\n", res.OldPath)
+	fmt.Println("restart the service to run the new version")
+	return 0
+}
+
+// startUpdateCheck performs a best-effort, non-destructive check for a newer
+// release and logs it. It runs in the background and does nothing if disabled
+// via SFTP2S3_DISABLE_UPDATE_CHECK or when the running version is non-semver
+// (e.g. dev builds). The returned goroutine always terminates on ctx done.
+func startUpdateCheck(ctx context.Context, current string) {
+	if os.Getenv("SFTP2S3_DISABLE_UPDATE_CHECK") != "" {
+		return
+	}
+	if runningInContainer() {
+		return
+	}
+	go func() {
+		checkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		rel, err := update.Latest(checkCtx, nil, update.Owner, update.Repo)
+		if err != nil {
+			slog.Debug("update check failed", "error", err)
+			return
+		}
+		if update.HasUpdate(current, rel.TagName) {
+			slog.Info("a newer version is available",
+				"current", current, "latest", rel.TagName, "hint", "run: sftp2s3 -self-update")
+		}
+	}()
+}
+
+// runningInContainer reports whether the process appears to run in a container,
+// detected via /.dockerenv or a containerised cgroup. Self-update is disabled
+// there because container images are replaced wholesale, not patched in place.
+func runningInContainer() bool {
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	b, err := os.ReadFile("/proc/1/cgroup")
+	if err == nil && (strings.Contains(string(b), "docker") || strings.Contains(string(b), "kubepods") || strings.Contains(string(b), "containerd")) {
+		return true
+	}
+	return false
+}
+
 func requireRecklessEnv(name string) error {
 	if os.Getenv(name) == "" {
 		return fmt.Errorf("set %s to acknowledge you are intentionally leaking passwords", name)
@@ -80,6 +161,7 @@ func run(args []string, stdin io.Reader) int {
 	var hashPasswordOutput string
 	var verifyPassword string
 	var insecureLogPasswords bool
+	var selfUpdate bool
 
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -88,6 +170,7 @@ func run(args []string, stdin io.Reader) int {
 	flags.BoolVar(&hashPassword, "hash-password", false, "read a password from stdin and write a bcrypt hash to a file")
 	flags.StringVar(&hashPasswordOutput, "hash-password-output", "", "output file for -hash-password (default sftp2s3.hash, use - for stdout)")
 	flags.StringVar(&verifyPassword, "verify-password", "", "read a password from stdin and verify it against the provided bcrypt hash")
+	flags.BoolVar(&selfUpdate, "self-update", false, "check GitHub Releases and atomically update this binary, then exit")
 	flags.BoolVar(&insecureLogPasswords, "insecure-log-passwords", false, "INSECURE: log received plaintext passwords to stdout for debugging")
 	if err := flags.Parse(args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "usage error: %v\n", err)
@@ -126,6 +209,10 @@ func run(args []string, stdin io.Reader) int {
 			return 1
 		}
 		return 0
+	}
+
+	if selfUpdate {
+		return runSelfUpdate()
 	}
 
 	cfg, err := config.Load(configPath)
@@ -182,6 +269,8 @@ func run(args []string, stdin io.Reader) int {
 	state.Tracker().Start(trackerCtx)
 
 	go monitor.Start(ctx)
+
+	startUpdateCheck(ctx, Version)
 
 	sighupCh := make(chan os.Signal, 1)
 	signal.Notify(sighupCh, syscall.SIGHUP)

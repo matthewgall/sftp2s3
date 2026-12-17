@@ -63,3 +63,23 @@ func TestListerAt(t *testing.T) {
 		t.Fatalf("expected 3 entries, got %d", n)
 	}
 }
+
+func TestFileInfoAccessors(t *testing.T) {
+	d := newDirInfo("dir")
+	if !d.Mode().IsDir() {
+		t.Fatal("dir mode should have IsDir")
+	}
+	if d.ModTime().IsZero() {
+		t.Fatal("modtime should be set")
+	}
+	if d.Sys() != nil {
+		t.Fatal("Sys should be nil")
+	}
+	f := newFileInfo("f", 10, time.Time{})
+	if f.Mode().IsDir() {
+		t.Fatal("file should not be dir")
+	}
+	if f.ModTime().IsZero() {
+		t.Fatal("zero modtime should be defaulted to now")
+	}
+}

@@ -1,7 +1,8 @@
-sftp2s3
 sftp2s3-static
+sftp2s3.hash
 config.yaml
 host_rsa_key
+host_ecdsa_key
 *.pem
 *.out
 .git

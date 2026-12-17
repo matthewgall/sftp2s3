@@ -340,3 +340,16 @@ users:
 		t.Fatalf("bad shutdown timeout: expected exit 1, got %d", code)
 	}
 }
+
+func TestRunningInContainer(t *testing.T) {
+	// On a normal dev/CI host this should be false; we only assert it does not
+	// panic and returns a deterministic boolean.
+	_ = runningInContainer()
+}
+
+func TestStartUpdateCheckDisabled(t *testing.T) {
+	// When disabled, startUpdateCheck must not spawn a goroutine or reach the
+	// network. This verifies the early-return branch under goleak.
+	t.Setenv("SFTP2S3_DISABLE_UPDATE_CHECK", "1")
+	startUpdateCheck(t.Context(), "v1.0.0")
+}

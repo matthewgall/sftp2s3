@@ -210,3 +210,11 @@ func TestMetricsServerAuth(t *testing.T) {
 		t.Fatalf("expected 200 with token, got %d", resp.StatusCode)
 	}
 }
+
+func TestTotalConns(t *testing.T) {
+	m := NewMetrics(prometheus.NewRegistry())
+	m.ConnectionOpened()
+	if v := testutil.ToFloat64(m.TotalConns()); v != 1 {
+		t.Fatalf("TotalConns=%v, want 1", v)
+	}
+}

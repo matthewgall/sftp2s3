@@ -332,6 +332,40 @@ Check the version with:
 ./sftp2s3 -version
 ```
 
+## Releases & self-update
+
+Releases are cut by pushing a version tag. The `Release` workflow (`.github/workflows/release.yml`) runs GoReleaser, which builds static binaries for `linux/amd64` and `linux/arm64`, publishes them to a GitHub Release as `sftp2s3_<version>_<os>_<arch>`, writes a `checksums.txt`, and pushes a multi-arch image to `ghcr.io/matthewgall/sftp2s3`.
+
+```bash
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+Pre-release tags (e.g. `v0.3.0-rc1`) publish as GitHub prereleases automatically.
+
+### Updating an installed binary
+
+`sftp2s3` can update itself in place from GitHub Releases:
+
+```bash
+sftp2s3 -self-update
+```
+
+This:
+
+1. Looks up the latest release for `matthewgall/sftp2s3`.
+2. Picks the asset matching the running OS/architecture.
+3. Downloads it over HTTPS and **verifies its SHA-256 against `checksums.txt`**.
+4. Atomically replaces the current executable (the old one is kept as `<binary>.old` for rollback).
+
+Restart the service to run the new version (e.g. `rc-service sftp2s3 restart` or `systemctl restart sftp2s3`). Self-update is disabled inside containers, where the image — not the binary — is the unit of upgrade.
+
+On startup the binary also does a best-effort, non-destructive check and logs `a newer version is available` if a newer release exists. Disable it with:
+
+```bash
+export SFTP2S3_DISABLE_UPDATE_CHECK=1
+```
+
 ## Running with Docker
 
 Build and run with a mounted config and persistent host key:

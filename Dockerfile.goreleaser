@@ -1,0 +1,19 @@
+# Used by GoReleaser (Docker images). The static binary is built by goreleaser
+# and copied in; this image does not compile Go. Alpine is pinned for
+# reproducible builds (see audit note about alpine:latest).
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates && \
+    adduser -D -h /var/lib/sftp2s3 sftp2s3
+
+WORKDIR /var/lib/sftp2s3
+
+# COPY --chown so the non-root user can manage its own cache/log dirs later.
+COPY --chown=root:root sftp2s3 /usr/local/bin/sftp2s3
+
+USER sftp2s3
+
+EXPOSE 2222 2112
+
+ENTRYPOINT ["/usr/local/bin/sftp2s3"]
+CMD []

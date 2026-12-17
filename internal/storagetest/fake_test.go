@@ -202,3 +202,32 @@ func newRequest(t *testing.T, method, url string, body io.Reader) *http.Request 
 	}
 	return req
 }
+
+func TestNewFakeS3FromSizesAndUploader(t *testing.T) {
+	fake := NewFakeS3FromSizes(t, map[string]int64{"big.bin": 5})
+	if len(fake.objects["big.bin"]) != 5 {
+		t.Fatalf("size=%d, want 5", len(fake.objects["big.bin"]))
+	}
+	client := NewS3Client(t, map[string][]byte{"a.bin": []byte("x")}, false)
+	if NewUploader(client) == nil {
+		t.Fatal("expected non-nil uploader")
+	}
+}
+
+func TestFakeS3ListCommonPrefixes(t *testing.T) {
+	fake := NewFakeS3(t, map[string][]byte{
+		"dir/file1.bin": []byte("a"),
+		"dir/file2.bin": []byte("b"),
+	})
+	// With a delimiter, nested keys collapse into CommonPrefixes, exercising
+	// commonPrefixXML.
+	resp, err := fake.Do(newRequest(t, "GET", "/bucket/?list-type=2&prefix=&delimiter=/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), "<CommonPrefixes>") {
+		t.Fatalf("expected CommonPrefixes in listing: %s", b)
+	}
+}

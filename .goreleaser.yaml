@@ -1,0 +1,94 @@
+# GoReleaser configuration. Triggered by .github/workflows/release.yml on v* tags.
+# Produces:
+#   - static binaries sftp2s3_<version>_<os>_<arch> for linux amd64/arm64
+#   - checksums.txt (verified by `sftp2s3 -self-update`)
+#   - a multi-arch image pushed to ghcr.io/matthewgall/sftp2s3
+version: 2
+
+project_name: sftp2s3
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: sftp2s3
+    main: ./cmd/sftp2s3
+    binary: sftp2s3
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.Version={{.Version}}
+      - -X main.Commit={{.Commit}}
+      - -X main.BuildDate={{.Date}}
+
+archives:
+  - id: binary
+    name_template: "sftp2s3_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - binary
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+      - "^chore:"
+      - "Merge pull request"
+
+release:
+  github:
+    owner: matthewgall
+    name: sftp2s3
+  draft: false
+  prerelease: auto
+
+dockers:
+  - id: amd64
+    image_templates:
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-amd64"
+    dockerfile: Dockerfile.goreleaser
+    use: buildx
+    goos: linux
+    goarch: amd64
+    build_flag_templates:
+      - "--platform=linux/amd64"
+      - "--label=org.opencontainers.image.created={{.Date}}"
+      - "--label=org.opencontainers.image.revision={{.FullCommit}}"
+      - "--label=org.opencontainers.image.version={{.Version}}"
+  - id: arm64
+    image_templates:
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-arm64"
+    dockerfile: Dockerfile.goreleaser
+    use: buildx
+    goos: linux
+    goarch: arm64
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--label=org.opencontainers.image.created={{.Date}}"
+      - "--label=org.opencontainers.image.revision={{.FullCommit}}"
+      - "--label=org.opencontainers.image.version={{.Version}}"
+
+docker_manifests:
+  - name_template: "ghcr.io/matthewgall/sftp2s3:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-amd64"
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/matthewgall/sftp2s3:latest"
+    image_templates:
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-amd64"
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-arm64"
