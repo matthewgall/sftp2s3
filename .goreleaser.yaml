@@ -19,9 +19,24 @@ builds:
       - CGO_ENABLED=0
     goos:
       - linux
+      - darwin
     goarch:
       - amd64
       - arm64
+      - arm
+      - 386
+      - riscv64
+    goarm:
+      - "6"
+      - "7"
+    ignore:
+      # darwin only ships 64-bit since macOS 11; no 32-bit/arm/riscv macOS.
+      - goos: darwin
+        goarch: arm
+      - goos: darwin
+        goarch: 386
+      - goos: darwin
+        goarch: riscv64
     flags:
       - -trimpath
     ldflags:
@@ -32,7 +47,7 @@ builds:
 
 archives:
   - id: binary
-    name_template: "sftp2s3_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "sftp2s3_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}"
     formats:
       - binary
 
@@ -82,13 +97,28 @@ dockers:
       - "--label=org.opencontainers.image.created={{.Date}}"
       - "--label=org.opencontainers.image.revision={{.FullCommit}}"
       - "--label=org.opencontainers.image.version={{.Version}}"
+  - id: armv7
+    image_templates:
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-armv7"
+    dockerfile: Dockerfile.goreleaser
+    use: buildx
+    goos: linux
+    goarch: arm
+    goarm: "7"
+    build_flag_templates:
+      - "--platform=linux/arm/v7"
+      - "--label=org.opencontainers.image.created={{.Date}}"
+      - "--label=org.opencontainers.image.revision={{.FullCommit}}"
+      - "--label=org.opencontainers.image.version={{.Version}}"
 
 docker_manifests:
   - name_template: "ghcr.io/matthewgall/sftp2s3:{{ .Version }}"
     image_templates:
       - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-amd64"
       - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-arm64"
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-armv7"
   - name_template: "ghcr.io/matthewgall/sftp2s3:latest"
     image_templates:
       - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-amd64"
       - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-arm64"
+      - "ghcr.io/matthewgall/sftp2s3:{{ .Version }}-armv7"

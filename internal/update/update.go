@@ -105,25 +105,54 @@ func HasUpdate(current, latest string) bool {
 }
 
 // assetForRelease finds the release asset matching GOOS/GOARCH and the separate
-// checksums.txt asset.
+// checksums.txt asset for the running GOOS/GOARCH.
 func assetForRelease(rel *Release) (bin, checksums *Asset, err error) {
-	suffix := fmt.Sprintf("_%s_%s", runtime.GOOS, runtime.GOARCH)
+	return pickAsset(rel, runtime.GOOS, runtime.GOARCH)
+}
+
+// pickAsset resolves the release binary + checksums assets for a specific
+// GOOS/GOARCH pair (exposed separately from assetForRelease for testing).
+func pickAsset(rel *Release, goos, goarch string) (bin, checksums *Asset, err error) {
+	suffixes := assetSuffixes(goos, goarch)
 	for i := range rel.Assets {
-		a := &rel.Assets[i]
-		switch {
-		case a.Name == "checksums.txt":
-			checksums = a
-		case strings.HasPrefix(a.Name, Repo+"_") && strings.HasSuffix(a.Name, suffix):
-			bin = a
+		if rel.Assets[i].Name == "checksums.txt" {
+			checksums = &rel.Assets[i]
+			break
+		}
+	}
+	// Scan suffixes in priority order so the best match wins regardless of the
+	// order assets appear in (e.g. prefer armv7 over armv6).
+	for _, suf := range suffixes {
+		for i := range rel.Assets {
+			a := &rel.Assets[i]
+			if strings.HasPrefix(a.Name, Repo+"_") && strings.HasSuffix(a.Name, suf) {
+				bin = a
+				break
+			}
+		}
+		if bin != nil {
+			break
 		}
 	}
 	if bin == nil {
-		return nil, nil, fmt.Errorf("no release asset for %s/%s", runtime.GOOS, runtime.GOARCH)
+		return nil, nil, fmt.Errorf("no release asset for %s/%s", goos, goarch)
 	}
 	if checksums == nil {
 		return nil, nil, errors.New("release is missing checksums.txt")
 	}
 	return bin, checksums, nil
+}
+
+// assetSuffixes returns the accepted release-asset name suffixes for a
+// GOOS/GOARCH pair. GoReleaser encodes 32-bit ARM as "armv6"/"armv7" while the
+// Go runtime reports GOARCH=arm, so both variant suffixes are accepted for arm
+// (higher variants first, preferring v7). All other architectures match exactly.
+func assetSuffixes(goos, goarch string) []string {
+	base := "_" + goos + "_" + goarch
+	if goarch == "arm" {
+		return []string{base + "v7", base + "v6", base}
+	}
+	return []string{base}
 }
 
 // fetch downloads a URL fully into memory. GitHub release assets are small

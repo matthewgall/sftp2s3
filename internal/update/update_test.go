@@ -332,3 +332,48 @@ func TestSelfUpdateChecksumsURLFallback(t *testing.T) {
 		t.Fatalf("binary not updated: %q", b)
 	}
 }
+
+func TestAssetSuffixes(t *testing.T) {
+	if got := assetSuffixes("linux", "amd64"); len(got) != 1 || got[0] != "_linux_amd64" {
+		t.Fatalf("amd64 suffixes=%v", got)
+	}
+	arm := assetSuffixes("linux", "arm")
+	if len(arm) != 3 || arm[0] != "_linux_armv7" || arm[1] != "_linux_armv6" || arm[2] != "_linux_arm" {
+		t.Fatalf("arm suffixes=%v", arm)
+	}
+}
+
+func TestAssetForReleaseArmVariants(t *testing.T) {
+	rel := &Release{TagName: "v1.0.0", Assets: []Asset{
+		{Name: "sftp2s3_1.0.0_linux_armv6"},
+		{Name: "sftp2s3_1.0.0_linux_armv7"},
+		{Name: "checksums.txt"},
+	}}
+	// On a 32-bit arm host the highest variant (v7) is preferred.
+	bin, sum, err := pickAsset(rel, "linux", "arm")
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if bin == nil || bin.Name != "sftp2s3_1.0.0_linux_armv7" {
+		t.Fatalf("expected armv7, got %v", bin)
+	}
+	if sum == nil {
+		t.Fatal("expected checksums asset")
+	}
+	// A non-arm host (e.g. amd64) finds no matching arm asset.
+	if _, _, err := pickAsset(rel, "linux", "amd64"); err == nil {
+		t.Fatal("expected no asset for linux/amd64 in an arm-only release")
+	}
+	// riscv64 + darwin/arm64 resolve exactly.
+	rel2 := &Release{TagName: "v1.0.0", Assets: []Asset{
+		{Name: "sftp2s3_1.0.0_linux_riscv64"},
+		{Name: "sftp2s3_1.0.0_darwin_arm64"},
+		{Name: "checksums.txt"},
+	}}
+	if b, _, err := pickAsset(rel2, "linux", "riscv64"); err != nil || b.Name != "sftp2s3_1.0.0_linux_riscv64" {
+		t.Fatalf("riscv64 match failed: %v", err)
+	}
+	if b, _, err := pickAsset(rel2, "darwin", "arm64"); err != nil || b.Name != "sftp2s3_1.0.0_darwin_arm64" {
+		t.Fatalf("darwin/arm64 match failed: %v", err)
+	}
+}
