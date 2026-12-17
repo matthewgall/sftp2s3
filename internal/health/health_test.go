@@ -2,11 +2,16 @@ package health
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/matthewgall/sftp2s3/internal/metrics"
+	"github.com/matthewgall/sftp2s3/internal/notify"
 	"github.com/matthewgall/sftp2s3/internal/storage"
 	"github.com/matthewgall/sftp2s3/internal/vfs"
 	"github.com/prometheus/client_golang/prometheus"
@@ -91,5 +96,54 @@ func TestBackendHealthMonitorDisabled(t *testing.T) {
 
 	if !monitor.AllHealthy() {
 		t.Fatal("disabled monitor should report all healthy")
+	}
+}
+
+func TestHealthMonitorNotifiesTransitions(t *testing.T) {
+	events := make(chan notify.Event, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var ev notify.Event
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &ev)
+		select {
+		case events <- ev:
+		default:
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	good := newMockBackend(t, "bucket", "", map[string][]byte{"f": []byte("x")})
+	good.Name = "b1"
+	provider := newTestVFSProvider(&vfs.VFS{Backends: map[string]*storage.Backend{good.Name: good}})
+
+	m := NewHealthMonitor(provider, nil, 40*time.Millisecond)
+	notifier := notify.New(srv.URL, "")
+	m.SetNotifier(notifier)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.Start(ctx)
+
+	// Baseline first check should NOT notify. Then swap to a failing backend to
+	// trigger an unhealthy transition.
+	time.Sleep(80 * time.Millisecond)
+	notifier.Wait()
+	if len(events) != 0 {
+		t.Fatalf("baseline should not notify, got %d", len(events))
+	}
+
+	bad := newFailingBackend(t, "bucket", "")
+	bad.Name = "b1"
+	provider.v.Store(&vfs.VFS{Backends: map[string]*storage.Backend{bad.Name: bad}})
+
+	select {
+	case ev := <-events:
+		notifier.Wait()
+		if ev.Event != notify.EventBackendUnhealthy || ev.Backend != "b1" {
+			t.Fatalf("unexpected event: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no unhealthy event after backend swap")
 	}
 }

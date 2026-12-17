@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -273,5 +274,45 @@ func TestAuthFailureTrackerSaveError(t *testing.T) {
 	}
 	if err := tracker.save(); err == nil {
 		t.Fatal("expected save error for directory path")
+	}
+}
+
+type fakeBlockNotifier struct {
+	mu    sync.Mutex
+	count int
+	last  string
+}
+
+func (f *fakeBlockNotifier) Notify(ev BlockEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.count++
+	f.last = ev.Remote
+}
+
+func TestTrackerNotifiesOnNewlyBlocked(t *testing.T) {
+	tracker, err := NewFailureTracker(config.AuthFailuresConfig{MaxAttempts: 2, BlockDuration: "10m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &fakeBlockNotifier{}
+	tracker.SetNotifier(n)
+
+	tracker.Record("1.2.3.4:22") // below threshold
+	if n.count != 0 {
+		t.Fatalf("no event expected below threshold, got %d", n.count)
+	}
+	tracker.Record("1.2.3.4:22") // crosses -> block
+	if n.count != 1 {
+		t.Fatalf("expected 1 event on block, got %d", n.count)
+	}
+	// Further failures while still blocked must not re-notify.
+	tracker.Record("1.2.3.4:22")
+	tracker.Record("1.2.3.4:22")
+	if n.count != 1 {
+		t.Fatalf("expected still 1 event while blocked, got %d", n.count)
+	}
+	if n.last != "1.2.3.4:22" {
+		t.Fatalf("last=%q", n.last)
 	}
 }

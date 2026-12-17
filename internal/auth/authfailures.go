@@ -27,6 +27,26 @@ type FailureTracker struct {
 	tarpitDelay   time.Duration
 	stateFile     string
 	saveInterval  time.Duration
+	notifier      Notifier
+}
+
+// Notifier is the minimal surface the tracker needs to report a newly-blocked
+// IP without depending on the notify package directly.
+type Notifier interface {
+	Notify(ev BlockEvent)
+}
+
+// BlockEvent describes an IP that just crossed the failure threshold.
+type BlockEvent struct {
+	Remote string
+	Until  time.Time
+}
+
+// SetNotifier attaches an event notifier for newly-blocked IPs.
+func (t *FailureTracker) SetNotifier(n Notifier) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.notifier = n
 }
 
 // NewFailureTracker creates a tracker from cfg, loading any persisted state
@@ -134,8 +154,14 @@ func (t *FailureTracker) Record(remote string) bool {
 	t.attempts[remote] = append(t.attempts[remote], now)
 
 	if len(t.attempts[remote]) >= t.maxAttempts {
-		t.blocked[remote] = now.Add(t.blockDuration)
+		until := now.Add(t.blockDuration)
+		_, wasActive := t.blocked[remote]
+		alreadyBlocked := wasActive && t.blocked[remote].After(now)
+		t.blocked[remote] = until
 		delete(t.attempts, remote)
+		if !alreadyBlocked && t.notifier != nil {
+			t.notifier.Notify(BlockEvent{Remote: remote, Until: until})
+		}
 		return true
 	}
 	return false

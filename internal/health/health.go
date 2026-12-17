@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/matthewgall/sftp2s3/internal/metrics"
+	"github.com/matthewgall/sftp2s3/internal/notify"
 	"github.com/matthewgall/sftp2s3/internal/storage"
 	"github.com/matthewgall/sftp2s3/internal/vfs"
 )
@@ -24,6 +25,7 @@ type VFSProvider interface {
 type HealthMonitor struct {
 	vfsProvider VFSProvider
 	metrics     *metrics.Metrics
+	notifier    *notify.Notifier
 	interval    time.Duration
 
 	mu     sync.RWMutex
@@ -40,6 +42,9 @@ func NewHealthMonitor(vfsProvider VFSProvider, m *metrics.Metrics, interval time
 		status:      make(map[string]bool),
 	}
 }
+
+// SetNotifier attaches an ops notifier for backend health transitions.
+func (m *HealthMonitor) SetNotifier(n *notify.Notifier) { m.notifier = n }
 
 // Start runs health checks until ctx is done.
 func (m *HealthMonitor) Start(ctx context.Context) {
@@ -78,6 +83,19 @@ func (m *HealthMonitor) checkAll() {
 	}
 
 	m.mu.Lock()
+	// Emit events only for transitions from a previously-known state, so the
+	// first check after startup does not fire spurious notifications.
+	if m.notifier != nil {
+		for name, healthy := range newStatus {
+			if prev, seen := m.status[name]; seen && prev != healthy {
+				if healthy {
+					m.notifier.Notify(notify.Event{Event: notify.EventBackendHealthy, Message: "backend recovered: " + name, Backend: name})
+				} else {
+					m.notifier.Notify(notify.Event{Event: notify.EventBackendUnhealthy, Message: "backend unhealthy: " + name, Backend: name})
+				}
+			}
+		}
+	}
 	m.status = newStatus
 	m.mu.Unlock()
 }

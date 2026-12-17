@@ -37,6 +37,8 @@ type Config struct {
 		MetricsCertFile         string             `yaml:"metrics_cert_file"`
 		MetricsKeyFile          string             `yaml:"metrics_key_file"`
 		MetricsToken            string             `yaml:"metrics_token"`
+		WebhookURL              string             `yaml:"webhook_url"`
+		WebhookToken            string             `yaml:"webhook_token"`
 		CacheDir                string             `yaml:"cache_dir"`
 		BackendHealthInterval   string             `yaml:"backend_health_interval"`
 		AuthFailures            AuthFailuresConfig `yaml:"auth_failures"`

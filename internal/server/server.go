@@ -17,6 +17,7 @@ import (
 	"github.com/matthewgall/sftp2s3/internal/config"
 	"github.com/matthewgall/sftp2s3/internal/metrics"
 	"github.com/matthewgall/sftp2s3/internal/netpolicy"
+	"github.com/matthewgall/sftp2s3/internal/notify"
 	"github.com/matthewgall/sftp2s3/internal/ratelimit"
 	"github.com/matthewgall/sftp2s3/internal/sftphandlers"
 	vfspkg "github.com/matthewgall/sftp2s3/internal/vfs"
@@ -60,6 +61,11 @@ func BuildState(cfg *config.Config, m *metrics.Metrics) (*State, error) {
 		return nil, fmt.Errorf("auth failure tracker: %w", err)
 	}
 
+	notifier := notify.New(cfg.Server.WebhookURL, cfg.Server.WebhookToken)
+	if notifier.Enabled() {
+		tracker.SetNotifier(&blockNotifier{inner: notifier})
+	}
+
 	sshCfg, err := NewSSHServerConfig(cfg.Users, signers, tracker, m)
 	if err != nil {
 		return nil, fmt.Errorf("ssh config: %w", err)
@@ -77,6 +83,7 @@ func BuildState(cfg *config.Config, m *metrics.Metrics) (*State, error) {
 		tracker:    tracker,
 		metrics:    m,
 		serverNets: serverNets,
+		notifier:   notifier,
 	}, nil
 }
 
@@ -269,6 +276,31 @@ type State struct {
 	tracker    *auth.FailureTracker
 	metrics    *metrics.Metrics
 	serverNets netpolicy.Networks
+	notifier   *notify.Notifier
+}
+
+// Notifier returns the configured ops notifier (never nil when webhook_url is
+// set). Used by the backend health monitor to report transitions.
+func (s *State) Notifier() *notify.Notifier {
+	if s == nil {
+		return nil
+	}
+	return s.notifier
+}
+
+// blockNotifier adapts *notify.Notifier to the auth.Notifier interface, mapping
+// a newly-blocked IP to a webhook event.
+type blockNotifier struct{ inner *notify.Notifier }
+
+func (b *blockNotifier) Notify(ev auth.BlockEvent) {
+	if b == nil || b.inner == nil {
+		return
+	}
+	b.inner.Notify(notify.Event{
+		Event:   notify.EventIPBlocked,
+		Message: "IP blocked by auth-failure tarpit: " + ev.Remote,
+		Remote:  ev.Remote,
+	})
 }
 
 // Run accepts SFTP connections on listener and serves them using the

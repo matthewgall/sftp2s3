@@ -286,6 +286,7 @@ func run(args []string, stdin io.Reader) int {
 		healthInterval = d
 	}
 	monitor := health.NewHealthMonitor(state, m, healthInterval)
+	monitor.SetNotifier(state.Notifier())
 
 	if cfg.Server.MetricsAddr != "" {
 		metricsListener, err := net.Listen("tcp", cfg.Server.MetricsAddr)
@@ -366,6 +367,8 @@ func run(args []string, stdin io.Reader) int {
 		slog.Error("run server failed", "error", err)
 		return 1
 	}
+	// Let any in-flight webhook deliveries finish before exiting.
+	state.Notifier().Wait()
 	return 0
 }
 

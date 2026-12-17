@@ -258,6 +258,32 @@ server:
   backend_health_interval: 30s  # set to 0 to disable
 ```
 
+## Ops webhook
+
+Set `server.webhook_url` to receive a JSON `POST` when operations staff need to
+know something happened:
+
+- `backend_unhealthy` / `backend_healthy` — emitted only on **transitions** (the
+  first check after startup is treated as a baseline and does not fire).
+- `ip_blocked` — emitted when an IP crosses the auth-failure threshold and
+  enters the tarpit (not repeatedly while it stays blocked).
+
+```yaml
+server:
+  webhook_url: https://hooks.example.com/sftp2s3
+  webhook_token: ${WEBHOOK_TOKEN}   # optional; sent as Authorization: Bearer <token>
+```
+
+Payload:
+
+```json
+{"event":"backend_unhealthy","message":"backend unhealthy: backup","backend":"backup","remote":"","at":"2026-12-17T11:00:00Z"}
+```
+
+Delivery is asynchronous and best-effort — a slow or failing webhook only logs a
+warning and never blocks authentication or health checks. In-flight events are
+drained (up to each request's timeout) on graceful shutdown.
+
 ## Downloads / reads
 
 Downloads are served via S3 ranged `GetObject` requests, so the server never loads an entire object into memory. Large files are read in chunks on demand.

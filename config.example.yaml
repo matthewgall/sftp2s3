@@ -26,8 +26,14 @@ server:
   # (default) allows all. A connection from outside is dropped before the SSH
   # handshake. "any" / "*" / "0.0.0.0/0" explicitly disable the restriction.
   # allow_networks:
+  # any " / "*" / "0.0.0.0/0" explicitly disable the restriction.
+  # allow_networks:
   #   - 203.0.113.0/24
   #   - 2001:db8::/32
+  # Optional ops webhook: POSTed JSON on backend health transitions and when an
+  # IP is newly blocked by the tarpit. Delivery is async and best-effort.
+  # webhook_url: https://hooks.example.com/sftp2s3
+  # webhook_token: ${WEBHOOK_TOKEN}   # sent as "Authorization: Bearer <token>"
   auth_failures:
     max_attempts: 5
     window: 5m
