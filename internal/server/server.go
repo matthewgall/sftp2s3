@@ -16,6 +16,7 @@ import (
 	"github.com/matthewgall/sftp2s3/internal/auth"
 	"github.com/matthewgall/sftp2s3/internal/config"
 	"github.com/matthewgall/sftp2s3/internal/metrics"
+	"github.com/matthewgall/sftp2s3/internal/netpolicy"
 	"github.com/matthewgall/sftp2s3/internal/ratelimit"
 	"github.com/matthewgall/sftp2s3/internal/sftphandlers"
 	vfspkg "github.com/matthewgall/sftp2s3/internal/vfs"
@@ -64,12 +65,18 @@ func BuildState(cfg *config.Config, m *metrics.Metrics) (*State, error) {
 		return nil, fmt.Errorf("ssh config: %w", err)
 	}
 
+	serverNets, err := netpolicy.Parse(cfg.Server.AllowNetworks)
+	if err != nil {
+		return nil, fmt.Errorf("server allow_networks: %w", err)
+	}
+
 	return &State{
-		cfg:     cfg,
-		sshCfg:  sshCfg,
-		vfs:     vfs,
-		tracker: tracker,
-		metrics: m,
+		cfg:        cfg,
+		sshCfg:     sshCfg,
+		vfs:        vfs,
+		tracker:    tracker,
+		metrics:    m,
+		serverNets: serverNets,
 	}, nil
 }
 
@@ -112,6 +119,44 @@ func NewSSHServerConfig(users []config.UserConfig, signers []ssh.Signer, tracker
 		}
 	}
 
+	// Per-user source-address allowlists. Invalid CIDRs are already rejected at
+	// config load, so a parse error here means a caller passed raw config
+	// directly; treat it as allow-all and log rather than lock everyone out.
+	userNets := make(map[string]netpolicy.Networks, len(users))
+	for _, u := range users {
+		n, err := netpolicy.Parse(u.AllowNetworks)
+		if err != nil {
+			slog.Warn("invalid allow_networks, allowing all", "user", u.Username, "error", err)
+			continue
+		}
+		userNets[u.Username] = n
+	}
+	// denyByNetwork returns true (and records the attempt against the tarpit)
+	// if the connection's source address is not permitted for user. remote is a
+	// host:port string as returned by the SSH conn metadata.
+	denyByNetwork := func(remote, user string) bool {
+		nets := userNets[user]
+		if nets.Empty() {
+			return false
+		}
+		host := remote
+		if h, _, err := net.SplitHostPort(remote); err == nil {
+			host = h
+		}
+		addr, ok := netpolicy.AddrFromHost(host)
+		if !ok || !nets.Allowed(addr) {
+			if tracker != nil {
+				tracker.Record(remote)
+			}
+			if metrics != nil {
+				metrics.IncAuthFailures()
+			}
+			slog.Warn("auth rejected: source address not in allow_networks", "remote", remote, "user", user)
+			return true
+		}
+		return false
+	}
+
 	cfg := &ssh.ServerConfig{
 		Config: ssh.Config{
 			KeyExchanges: []string{
@@ -141,6 +186,9 @@ func NewSSHServerConfig(users []config.UserConfig, signers []ssh.Signer, tracker
 	if auth.HasAnyPassword(users) {
 		cfg.PasswordCallback = func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
 			remote := c.RemoteAddr().String()
+			if denyByNetwork(remote, c.User()) {
+				return nil, fmt.Errorf("blocked")
+			}
 			if tracker != nil && tracker.IsBlocked(remote) {
 				tracker.Tarpit(remote)
 				slog.Warn("auth attempt from blocked IP", "remote", remote, "user", c.User())
@@ -179,6 +227,9 @@ func NewSSHServerConfig(users []config.UserConfig, signers []ssh.Signer, tracker
 	if len(userKeys) > 0 {
 		cfg.PublicKeyCallback = func(c ssh.ConnMetadata, pubKey ssh.PublicKey) (*ssh.Permissions, error) {
 			remote := c.RemoteAddr().String()
+			if denyByNetwork(remote, c.User()) {
+				return nil, fmt.Errorf("blocked")
+			}
 			if tracker != nil && tracker.IsBlocked(remote) {
 				tracker.Tarpit(remote)
 				slog.Warn("auth attempt from blocked IP", "remote", remote, "user", c.User())
@@ -212,11 +263,12 @@ func NewSSHServerConfig(users []config.UserConfig, signers []ssh.Signer, tracker
 // State holds the runtime configuration used by new SFTP sessions. It is
 // swapped atomically on SIGHUP config reload.
 type State struct {
-	cfg     *config.Config
-	sshCfg  *ssh.ServerConfig
-	vfs     *vfspkg.VFS
-	tracker *auth.FailureTracker
-	metrics *metrics.Metrics
+	cfg        *config.Config
+	sshCfg     *ssh.ServerConfig
+	vfs        *vfspkg.VFS
+	tracker    *auth.FailureTracker
+	metrics    *metrics.Metrics
+	serverNets netpolicy.Networks
 }
 
 // Run accepts SFTP connections on listener and serves them using the
@@ -350,6 +402,15 @@ func userBackendPrefixes(cfg *config.Config, username string) map[string]string 
 // SFTP requests on it.
 func handleConn(tcpConn net.Conn, state *State, limiter *ratelimit.UserConnLimiter, rateRegistry *ratelimit.UserRateRegistry) {
 	defer tcpConn.Close()
+
+	// Global source-address allowlist: drop disallowed peers before the SSH
+	// handshake so we don't spend CPU on connections we will refuse anyway.
+	if !state.serverNets.Empty() {
+		if addr, ok := netpolicy.AddrFromNetAddr(tcpConn.RemoteAddr()); !ok || !state.serverNets.Allowed(addr) {
+			slog.Info("dropping connection: source not in server allow_networks", "remote", tcpConn.RemoteAddr().String())
+			return
+		}
+	}
 
 	remoteAddr := tcpConn.RemoteAddr().String()
 	sshConn, chans, reqs, err := ssh.NewServerConn(tcpConn, state.sshCfg)

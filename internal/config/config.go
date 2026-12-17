@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
+
+	"github.com/matthewgall/sftp2s3/internal/netpolicy"
 )
 
 const (
@@ -41,6 +43,7 @@ type Config struct {
 		MaxReadSize             int64              `yaml:"max_read_size"`
 		MaxFileSize             int64              `yaml:"max_file_size"`
 		MaxConnectionsPerSecond int                `yaml:"max_connections_per_second"`
+		AllowNetworks           []string           `yaml:"allow_networks"`
 	} `yaml:"server"`
 	Users    []UserConfig    `yaml:"users"`
 	Backends []BackendConfig `yaml:"backends"`
@@ -79,6 +82,7 @@ type UserConfig struct {
 	RateLimitBytesPerSec int64             `yaml:"rate_limit_bytes_per_sec"`
 	MaxFileSize          int64             `yaml:"max_file_size"`
 	MaxReadSize          int64             `yaml:"max_read_size"`
+	AllowNetworks        []string          `yaml:"allow_networks"`
 }
 
 // BackendConfig defines an S3-compatible backend.
@@ -149,6 +153,9 @@ func Load(path string) (*Config, error) {
 		if hasPasswordHash && !isValidBcryptHash(u.PasswordHash) {
 			return nil, fmt.Errorf("user %q: password_hash does not look like a valid bcrypt hash (length=%d)", u.Username, len(u.PasswordHash))
 		}
+		if _, err := netpolicy.Parse(u.AllowNetworks); err != nil {
+			return nil, fmt.Errorf("user %q: allow_networks: %w", u.Username, err)
+		}
 	}
 	for i := range cfg.Backends {
 		if cfg.Backends[i].Region == "" {
@@ -157,6 +164,9 @@ func Load(path string) (*Config, error) {
 		if cfg.Backends[i].PartSize == 0 {
 			cfg.Backends[i].PartSize = defaultPartSize
 		}
+	}
+	if _, err := netpolicy.Parse(cfg.Server.AllowNetworks); err != nil {
+		return nil, fmt.Errorf("server: allow_networks: %w", err)
 	}
 	return &cfg, nil
 }

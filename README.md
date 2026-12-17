@@ -299,6 +299,28 @@ server:
     save_interval: 1m
 ```
 
+## Source-address allowlists (CIDR)
+
+Restrict which client IPs may connect, globally and per user:
+
+```yaml
+server:
+  allow_networks:        # checked before the SSH handshake; others are dropped
+    - 203.0.113.0/24
+    - "2001:db8::/32"
+
+users:
+  - username: omada-kiplinggardens
+    password_hash: "$2a$12$..."
+    allow_networks:      # checked during authentication, in addition to global
+      - 198.51.100.0/24
+```
+
+Entries accept CIDRs or bare IPs (auto `/32` or `/128`). An empty list means no
+restriction, and `any` / `*` / `0.0.0.0/0` explicitly disable it. IPv4-in-IPv6
+connections are matched against IPv4 prefixes. Use `sftp2s3 -validate-config` to
+check the CIDRs parse before reloading.
+
 ## Config reload
 
 Send `SIGHUP` to reload users, backends, logging, timeouts, auth-failure state, and the host key without dropping existing connections:

@@ -412,3 +412,25 @@ backends:
 		t.Fatalf("host_keys=%v", cfg.Server.HostKeys)
 	}
 }
+
+func TestLoadRejectsInvalidAllowNetworks(t *testing.T) {
+	content := `
+server:
+  host: 127.0.0.1
+users:
+  - username: backup
+    password: secret
+    allow_networks: ["not-a-cidr"]
+backends:
+  - name: primary
+    bucket: b
+    access_key_id: k
+    secret_access_key: s
+`
+	f, _ := os.CreateTemp(t.TempDir(), "cfg-*.yaml")
+	f.WriteString(content)
+	f.Close()
+	if _, err := Load(f.Name()); err == nil {
+		t.Fatal("expected error for invalid allow_networks")
+	}
+}

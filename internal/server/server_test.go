@@ -287,7 +287,8 @@ func TestNewSSHServerConfigPasswordAuthTarpit(t *testing.T) {
 }
 
 type fakeConnMetadata struct {
-	user string
+	user   string
+	remote net.Addr
 }
 
 func (f *fakeConnMetadata) User() string          { return f.user }
@@ -295,6 +296,9 @@ func (f *fakeConnMetadata) SessionID() []byte     { return nil }
 func (f *fakeConnMetadata) ClientVersion() []byte { return nil }
 func (f *fakeConnMetadata) ServerVersion() []byte { return nil }
 func (f *fakeConnMetadata) RemoteAddr() net.Addr {
+	if f.remote != nil {
+		return f.remote
+	}
 	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 12345}
 }
 func (f *fakeConnMetadata) LocalAddr() net.Addr {
@@ -349,4 +353,45 @@ func TestStateAccessors(t *testing.T) {
 	}
 	SetInsecureLogPasswords(true)
 	SetInsecureLogPasswords(false)
+}
+
+func TestNewSSHServerConfigAllowNetworks(t *testing.T) {
+	signer := generateTestSigner(t)
+	users := []config.UserConfig{
+		{Username: "alice", Password: "secret", AllowNetworks: []string{"10.0.0.0/8"}},
+	}
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inside the allowlist -> credential check runs and succeeds.
+	inNet := &fakeConnMetadata{user: "alice", remote: &net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 5}}
+	if _, err := cfg.PasswordCallback(inNet, []byte("secret")); err != nil {
+		t.Fatalf("allowed IP rejected: %v", err)
+	}
+	// Outside the allowlist -> denied even with the correct password.
+	outNet := &fakeConnMetadata{user: "alice", remote: &net.TCPAddr{IP: net.ParseIP("192.168.1.1"), Port: 5}}
+	if _, err := cfg.PasswordCallback(outNet, []byte("secret")); err == nil {
+		t.Fatal("out-of-range IP should be denied")
+	}
+}
+
+func TestNewSSHServerConfigAllowNetworksPublicKey(t *testing.T) {
+	signer := generateTestSigner(t)
+	pub, line := generateTestAuthorizedKey(t)
+	users := []config.UserConfig{
+		{Username: "bob", AuthorizedKeys: []string{line}, AllowNetworks: []string{"203.0.113.0/24"}},
+	}
+	cfg, err := NewSSHServerConfig(users, []ssh.Signer{signer}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := &fakeConnMetadata{user: "bob", remote: &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 1}}
+	if _, err := cfg.PublicKeyCallback(good, pub); err != nil {
+		t.Fatalf("in-range key auth failed: %v", err)
+	}
+	bad := &fakeConnMetadata{user: "bob", remote: &net.TCPAddr{IP: net.ParseIP("198.51.100.1"), Port: 1}}
+	if _, err := cfg.PublicKeyCallback(bad, pub); err == nil {
+		t.Fatal("out-of-range key auth should be denied")
+	}
 }

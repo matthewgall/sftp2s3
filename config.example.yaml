@@ -22,6 +22,12 @@ server:
   # max_file_size: 1073741824     # global default max upload size in bytes (per-user overrides)
   # max_read_size: 134217728      # global default max SFTP read size in bytes (per-user overrides)
   # max_connections_per_second: 100  # cap new TCP accepts before SSH handshake
+  # allow_networks: global source-address allowlist (CIDRs or bare IPs). Empty
+  # (default) allows all. A connection from outside is dropped before the SSH
+  # handshake. "any" / "*" / "0.0.0.0/0" explicitly disable the restriction.
+  # allow_networks:
+  #   - 203.0.113.0/24
+  #   - 2001:db8::/32
   auth_failures:
     max_attempts: 5
     window: 5m
@@ -70,6 +76,10 @@ users:
   #   rate_limit_bytes_per_sec: 1048576
   #   max_file_size: 1073741824
   #   max_read_size: 134217728
+  #   # Restrict this user to specific source addresses (in addition to any
+  #   # global server allow_networks). Enforced during authentication.
+  #   allow_networks:
+  #     - 198.51.100.0/24
 
 backends:
   - name: primary
