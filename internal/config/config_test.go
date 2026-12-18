@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -408,8 +409,8 @@ backends:
 	if cfg.Server.HostKeyType != "ecdsa" {
 		t.Fatalf("host_key_type=%q", cfg.Server.HostKeyType)
 	}
-	if len(cfg.Server.HostKeys) != 1 || cfg.Server.HostKeys[0] != "host_ed25519_key" {
-		t.Fatalf("host_keys=%v", cfg.Server.HostKeys)
+	if len(cfg.Server.HostKeys) != 1 || !filepath.IsAbs(cfg.Server.HostKeys[0]) || filepath.Base(cfg.Server.HostKeys[0]) != "host_ed25519_key" {
+		t.Fatalf("host_keys=%v (want absolute path ending in host_ed25519_key)", cfg.Server.HostKeys)
 	}
 }
 
@@ -432,5 +433,82 @@ backends:
 	f.Close()
 	if _, err := Load(f.Name()); err == nil {
 		t.Fatal("expected error for invalid allow_networks")
+	}
+}
+
+func writeCfg(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestResolvePathsRelativeToConfigDir(t *testing.T) {
+	p := writeCfg(t, `
+server:
+  host_key: host_ed25519_key
+  cache_dir: .cache
+  auth_failures:
+    state_file: auth_state.json
+users:
+  - username: alice
+    password: secret
+    authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIkey comment
+      - /etc/keys/bob.pub
+backends:
+  - name: primary
+    bucket: b
+    access_key_id: k
+    secret_access_key: s
+`)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(p)
+	if cfg.Server.HostKey != filepath.Join(dir, "host_ed25519_key") {
+		t.Fatalf("host_key=%q", cfg.Server.HostKey)
+	}
+	if cfg.Server.CacheDir != filepath.Join(dir, ".cache") {
+		t.Fatalf("cache_dir=%q", cfg.Server.CacheDir)
+	}
+	if cfg.Server.AuthFailures.StateFile != filepath.Join(dir, "auth_state.json") {
+		t.Fatalf("state_file=%q", cfg.Server.AuthFailures.StateFile)
+	}
+	ak := cfg.Users[0].AuthorizedKeys
+	// Inline literal key must NOT be rewritten.
+	if ak[0] != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIkey comment" {
+		t.Fatalf("literal key was altered: %q", ak[0])
+	}
+	// Absolute path stays absolute; relative file path resolves.
+	if ak[1] != "/etc/keys/bob.pub" {
+		t.Fatalf("absolute key path changed: %q", ak[1])
+	}
+}
+
+func TestResolvePathsBaseDirOverride(t *testing.T) {
+	p := writeCfg(t, `
+server:
+  base_dir: /var/lib/sftp2s3
+  host_key: host_ed25519_key
+users:
+  - username: alice
+    password: secret
+backends:
+  - name: primary
+    bucket: b
+    access_key_id: k
+    secret_access_key: s
+`)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.HostKey != "/var/lib/sftp2s3/host_ed25519_key" {
+		t.Fatalf("host_key=%q (base_dir not honored)", cfg.Server.HostKey)
 	}
 }

@@ -2,6 +2,12 @@ server:
   host: 0.0.0.0
   port: 2222
   host_key: host_ed25519_key
+  # Filesystem paths in this file (host_key, host_keys, cache_dir, state_file,
+  # metrics cert/key, authorized_keys files, sshid cache_dir) resolve relative to
+  # base_dir, which defaults to this config file's own directory. Set it
+  # explicitly if your keys/live data live elsewhere (e.g. a hardened state dir).
+  # Absolute paths are used as-is.
+  # base_dir: /var/lib/sftp2s3
   host_key_type: ed25519  # ed25519, rsa, or ecdsa (used to generate the primary key if host_key is missing)
   # Extra host keys to advertise alongside the primary. SSH clients negotiate
   # the best algorithm both sides support, so listing ed25519 + ecdsa + rsa

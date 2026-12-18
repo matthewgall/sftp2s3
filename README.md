@@ -47,6 +47,18 @@ bucket: ${S3_BUCKET:-defaultbucket}
 
 Bare `$VAR` is intentionally **not** substituted, so values like bcrypt password hashes containing `$` are preserved unchanged.
 
+## Path resolution
+
+All filesystem paths in the config — `host_key`, `host_keys`, `cache_dir`, `auth_failures.state_file`, metrics cert/key, and `authorized_keys` file entries — are resolved relative to **`server.base_dir`**, which defaults to the config file's own directory. Absolute paths are used unchanged.
+
+This means `sftp2s3 -validate-config -c /etc/sftp2s3/config.yaml` resolves paths identically whether run from `/`, a home dir, or by systemd/OpenRC — no dependence on the process working directory. If your host keys or live state live in a different directory from the config (e.g. config in `/etc/sftp2s3`, keys in `/var/lib/sftp2s3`), set `base_dir` explicitly:
+
+```yaml
+server:
+  base_dir: /var/lib/sftp2s3
+  host_key: host_ed25519_key   # -> /var/lib/sftp2s3/host_ed25519_key
+```
+
 ## Authentication
 
 Password auth and public-key auth are supported. You can use one or both.

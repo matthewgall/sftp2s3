@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -46,6 +47,7 @@ type Config struct {
 		MaxFileSize             int64              `yaml:"max_file_size"`
 		MaxConnectionsPerSecond int                `yaml:"max_connections_per_second"`
 		AllowNetworks           []string           `yaml:"allow_networks"`
+		BaseDir                 string             `yaml:"base_dir"`
 	} `yaml:"server"`
 	Users    []UserConfig    `yaml:"users"`
 	Backends []BackendConfig `yaml:"backends"`
@@ -170,7 +172,77 @@ func Load(path string) (*Config, error) {
 	if _, err := netpolicy.Parse(cfg.Server.AllowNetworks); err != nil {
 		return nil, fmt.Errorf("server: allow_networks: %w", err)
 	}
+	if err := cfg.resolvePaths(path); err != nil {
+		return nil, err
+	}
 	return &cfg, nil
+}
+
+// resolvePath returns p unchanged when absolute or empty, otherwise joined onto
+// base. Used to make filesystem paths in the config independent of the process
+// working directory.
+func resolvePath(base, p string) string {
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(base, p)
+}
+
+// resolvePaths anchors every filesystem path in the config to a base directory,
+// defaulting to the config file's own directory (or server.base_dir when set).
+// This makes host keys, cache/state files, and authorized_keys files resolve
+// identically whether the process is started by systemd/OpenRC (fixed CWD) or
+// run manually from any directory (e.g. `sftp2s3 -validate-config`). S3 prefixes
+// and other non-filesystem fields are left untouched.
+func (c *Config) resolvePaths(configPath string) error {
+	base := c.Server.BaseDir
+	if base == "" {
+		abs, err := filepath.Abs(configPath)
+		if err != nil {
+			return fmt.Errorf("resolve config path: %w", err)
+		}
+		base = filepath.Dir(abs)
+	} else if !filepath.IsAbs(base) {
+		abs, err := filepath.Abs(configPath)
+		if err != nil {
+			return fmt.Errorf("resolve config path: %w", err)
+		}
+		base = filepath.Join(filepath.Dir(abs), base)
+	}
+	c.Server.BaseDir = base
+
+	c.Server.HostKey = resolvePath(base, c.Server.HostKey)
+	for i := range c.Server.HostKeys {
+		c.Server.HostKeys[i] = resolvePath(base, c.Server.HostKeys[i])
+	}
+	c.Server.CacheDir = resolvePath(base, c.Server.CacheDir)
+	c.Server.MetricsCertFile = resolvePath(base, c.Server.MetricsCertFile)
+	c.Server.MetricsKeyFile = resolvePath(base, c.Server.MetricsKeyFile)
+	c.Server.AuthFailures.StateFile = resolvePath(base, c.Server.AuthFailures.StateFile)
+
+	for i := range c.Users {
+		for j := range c.Users[i].AuthorizedKeys {
+			if !looksLikePublicKey(c.Users[i].AuthorizedKeys[j]) {
+				c.Users[i].AuthorizedKeys[j] = resolvePath(base, c.Users[i].AuthorizedKeys[j])
+			}
+		}
+		if c.Users[i].SSHID != nil {
+			c.Users[i].SSHID.CacheDir = resolvePath(base, c.Users[i].SSHID.CacheDir)
+		}
+	}
+	return nil
+}
+
+// looksLikePublicKey reports whether an authorized_keys entry is an inline key
+// rather than a file path. Mirrors the literal-key detection in the auth layer.
+func looksLikePublicKey(s string) bool {
+	s = strings.TrimSpace(s)
+	for _, p := range []string{"ssh-", "ecdsa-sha2-", "sk-"} {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // envSubstitute replaces ${VAR} with environment values. Bare $VAR is left
