@@ -394,7 +394,7 @@ Check the version with:
 
 ## Releases & self-update
 
-Releases are cut by pushing a version tag. The `Release` workflow (`.github/workflows/release.yml`) runs GoReleaser, which builds static binaries for `linux/amd64` and `linux/arm64`, publishes them to a GitHub Release as `sftp2s3_<version>_<os>_<arch>`, writes a `checksums.txt`, and pushes a multi-arch image to `ghcr.io/matthewgall/sftp2s3`.
+Releases are cut by pushing a version tag. The `Release` workflow (`.github/workflows/release.yml`) runs GoReleaser, which builds static binaries across the full Go matrix (Linux — `amd64`, `arm64`, `arm/v6+v7`, `386`, `riscv64`, `loong64`, `ppc64`, `ppc64le`, `s390x`, `mips`/`mipsle`/`mips64`/`mips64le` softfloat; macOS `amd64`+`arm64`; Windows `amd64`/`arm64`/`386`; FreeBSD, OpenBSD, NetBSD `amd64`/`arm64`/`386`; Solaris, DragonFly `amd64`), publishes each as `sftp2s3_<version>_<os>_<arch>`, writes a `checksums.txt`, and pushes a multi-arch image to `ghcr.io/matthewgall/sftp2s3` (`amd64`, `arm64`, `arm/v7`, `arm/v6`, `ppc64le`, `s390x`).
 
 ```bash
 git tag v0.3.0
@@ -418,7 +418,7 @@ This:
 3. Downloads it over HTTPS and **verifies its SHA-256 against `checksums.txt`**.
 4. Atomically replaces the current executable (the old one is kept as `<binary>.old` for rollback).
 
-Restart the service to run the new version (e.g. `rc-service sftp2s3 restart` or `systemctl restart sftp2s3`). Self-update is disabled inside containers, where the image — not the binary — is the unit of upgrade.
+Restart the service to run the new version (e.g. `rc-service sftp2s3 restart` or `systemctl restart sftp2s3`). Self-update is disabled inside containers, where the image — not the binary — is the unit of upgrade. It also does not run on Windows (you cannot atomically replace a running `.exe`); Windows builds are download-and-replace only.
 
 On startup the binary also does a best-effort, non-destructive check and logs `a newer version is available` if a newer release exists. Disable it with:
 
