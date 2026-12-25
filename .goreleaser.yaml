@@ -97,6 +97,11 @@ release:
     name: sftp2s3
   draft: false
   prerelease: auto
+  # If a tag is recreated (e.g. after a rebase) and the release already has
+  # assets from an earlier run, replace them instead of failing with
+  # "422 already_exists". Makes the release pipeline idempotent.
+  replace_existing_artifacts: true
+  replace_existing_prerelease: true
 
 dockers:
   - id: amd64
