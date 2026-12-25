@@ -101,7 +101,6 @@ release:
   # assets from an earlier run, replace them instead of failing with
   # "422 already_exists". Makes the release pipeline idempotent.
   replace_existing_artifacts: true
-  replace_existing_prerelease: true
 
 dockers:
   - id: amd64
